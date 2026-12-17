@@ -1,0 +1,217 @@
+ADBMS PRACTICAL QUERIES – RAILWAY DATABASE & MONGODB
+
+1. RAILWAY DATABASE (MariaDB)
+
+CREATE DATABASE railway_db;
+USE railway_db;
+
+CREATE TABLE Passenger (
+  PassengerID INT PRIMARY KEY,
+  FullName VARCHAR(80) NOT NULL,
+  Email VARCHAR(120) UNIQUE
+);
+
+CREATE TABLE Train (
+  TrainNo INT PRIMARY KEY,
+  TrainName VARCHAR(80) NOT NULL
+);
+
+CREATE TABLE Trip (
+  TripID INT PRIMARY KEY,
+  TrainNo INT NOT NULL,
+  JourneyDate DATE NOT NULL,
+  FOREIGN KEY (TrainNo) REFERENCES Train(TrainNo)
+);
+
+CREATE TABLE Reservation (
+  ReservationID INT PRIMARY KEY,
+  PassengerID INT NOT NULL,
+  TripID INT NOT NULL,
+  SeatNo INT NOT NULL CHECK (SeatNo > 0),
+  Fare DECIMAL(8,2) NOT NULL,
+  BookingStatus VARCHAR(20) NOT NULL
+    CHECK (BookingStatus IN ('Booked','Cancelled')),
+  FOREIGN KEY (PassengerID) REFERENCES Passenger(PassengerID),
+  FOREIGN KEY (TripID) REFERENCES Trip(TripID),
+  UNIQUE (TripID, SeatNo)
+);
+
+ALTER TABLE Passenger ADD Phone VARCHAR(20);
+SHOW TABLES;
+DESCRIBE Passenger;
+DESCRIBE Reservation;
+
+INSERT INTO Passenger (PassengerID,FullName,Email,Phone) VALUES
+(1,'Aarav Patil','aarav@example.test','9000000001'),
+(2,'Mira Shah','mira@example.test','9000000002'),
+(3,'Kabir Rao','kabir@example.test','9000000003'),
+(4,'Sneha Kulkarni','sneha@example.test','9000000004'),
+(5,'Rohan Deshmukh','rohan@example.test',NULL);
+
+INSERT INTO Train VALUES
+(12001,'Sample Express'),(12002,'Pune Mumbai Express'),
+(12003,'Nagpur Superfast');
+
+INSERT INTO Trip VALUES
+(501,12001,'2026-12-10'),(502,12002,'2026-12-12'),
+(503,12001,'2026-12-15'),(504,12003,'2026-12-20');
+
+INSERT INTO Reservation VALUES
+(9001,1,501,12,650.00,'Booked'),
+(9002,2,501,14,1200.00,'Booked'),
+(9003,3,502,7,850.50,'Booked'),
+(9004,1,503,21,2300.00,'Booked'),
+(9005,4,501,15,450.00,'Cancelled'),
+(9006,2,503,22,3500.00,'Booked');
+
+SELECT * FROM Passenger;
+SELECT * FROM Train;
+SELECT * FROM Trip;
+SELECT * FROM Reservation;
+
+-- Transaction, SAVEPOINT, ROLLBACK TO and COMMIT
+START TRANSACTION;
+INSERT INTO Reservation VALUES (9007,1,501,16,650.00,'Booked');
+SAVEPOINT after_booking;
+UPDATE Reservation SET BookingStatus='Cancelled' WHERE ReservationID=9007;
+ROLLBACK TO after_booking;
+COMMIT;
+SELECT COUNT(*) AS TotalReservations FROM Reservation;
+
+-- Transaction rollback
+START TRANSACTION;
+INSERT INTO Reservation VALUES (9999,5,504,3,300.00,'Booked');
+SELECT COUNT(*) AS CountBeforeRollback FROM Reservation;
+ROLLBACK;
+SELECT COUNT(*) AS CountAfterRollback FROM Reservation;
+
+-- User privileges
+CREATE USER 'lab_user'@'localhost' IDENTIFIED BY 'Lab@1234';
+GRANT SELECT ON railway_db.Passenger TO 'lab_user'@'localhost';
+SHOW GRANTS FOR 'lab_user'@'localhost';
+REVOKE SELECT ON railway_db.Passenger FROM 'lab_user'@'localhost';
+DROP USER 'lab_user'@'localhost';
+
+-- Additional tables
+CREATE TABLE Employee (
+  EmployeeID INT PRIMARY KEY,
+  EmployeeName VARCHAR(60) NOT NULL,
+  Designation VARCHAR(40),
+  ManagerID INT
+);
+INSERT INTO Employee VALUES
+(1,'Anita Joshi','Station Manager',NULL),
+(2,'Vikram Nair','Booking Supervisor',1),
+(3,'Pooja Iyer','Booking Clerk',1),
+(4,'Sameer Khan','Booking Clerk',2),
+(5,'Neha Gupta','Ticket Checker',1);
+
+CREATE TABLE FareBand (
+  BandName VARCHAR(20), MinFare DECIMAL(8,2), MaxFare DECIMAL(8,2)
+);
+INSERT INTO FareBand VALUES
+('Economy',0,999.99),('Standard',1000,2499.99),('Premium',2500,9999.99);
+
+-- Joins
+SELECT r.ReservationID,p.FullName,r.BookingStatus
+FROM Reservation r JOIN Passenger p ON r.PassengerID=p.PassengerID;
+
+SELECT r.ReservationID,t.JourneyDate,tr.TrainName,r.SeatNo
+FROM Reservation r JOIN Trip t ON r.TripID=t.TripID
+JOIN Train tr ON t.TrainNo=tr.TrainNo;
+
+SELECT e.EmployeeName AS Employee,m.EmployeeName AS Manager
+FROM Employee e LEFT JOIN Employee m ON e.ManagerID=m.EmployeeID;
+
+SELECT r.ReservationID,r.Fare,b.BandName
+FROM Reservation r JOIN FareBand b
+ON r.Fare BETWEEN b.MinFare AND b.MaxFare;
+
+SELECT p.PassengerID,p.FullName,r.ReservationID
+FROM Passenger p LEFT JOIN Reservation r ON p.PassengerID=r.PassengerID;
+
+SELECT t.TripID,t.JourneyDate,r.ReservationID
+FROM Reservation r RIGHT JOIN Trip t ON r.TripID=t.TripID;
+
+SELECT p.PassengerID,p.FullName,r.ReservationID
+FROM Passenger p LEFT JOIN Reservation r ON p.PassengerID=r.PassengerID
+UNION
+SELECT p.PassengerID,p.FullName,r.ReservationID
+FROM Passenger p RIGHT JOIN Reservation r ON p.PassengerID=r.PassengerID;
+
+-- Subqueries
+SELECT TripID,JourneyDate FROM Trip
+WHERE JourneyDate=(SELECT MAX(JourneyDate) FROM Trip);
+
+SELECT ReservationID,Fare FROM Reservation
+WHERE Fare>(SELECT AVG(Fare) FROM Reservation);
+
+SELECT PassengerID,FullName FROM Passenger
+WHERE PassengerID IN (SELECT PassengerID FROM Reservation);
+
+SELECT p.PassengerID,p.FullName FROM Passenger p
+WHERE NOT EXISTS (SELECT 1 FROM Reservation r WHERE r.PassengerID=p.PassengerID);
+
+SELECT ReservationID,TripID,Fare FROM Reservation
+WHERE (TripID,Fare) IN
+(SELECT TripID,MAX(Fare) FROM Reservation GROUP BY TripID);
+
+SELECT ReservationID,Fare FROM Reservation
+WHERE Fare > ALL (SELECT Fare FROM Reservation WHERE BookingStatus='Cancelled');
+
+SELECT ReservationID,PassengerID FROM Reservation
+WHERE TripID IN (SELECT TripID FROM Trip
+WHERE TrainNo IN (SELECT TrainNo FROM Train WHERE TrainName LIKE '%Express%'));
+
+-- String, numeric and date functions
+SELECT UPPER(FullName) AS NameUpper,LOWER(FullName) AS NameLower,
+LENGTH(FullName) AS NameLen FROM Passenger;
+
+SELECT ReservationID,Fare,ROUND(Fare*1.05,2) AS FareWithTax,
+CEIL(Fare/100) AS Ceil100,FLOOR(Fare/100) AS Floor100
+FROM Reservation;
+
+SELECT TripID,JourneyDate,DATE_FORMAT(JourneyDate,'%d-%b-%Y') AS Formatted,
+DAYNAME(JourneyDate) AS DayName FROM Trip;
+
+-- Aggregate functions, GROUP BY, HAVING and ORDER BY
+SELECT COUNT(*) AS Total,SUM(Fare) AS TotalFare,AVG(Fare) AS AvgFare,
+MIN(Fare) AS MinFare,MAX(Fare) AS MaxFare FROM Reservation;
+
+SELECT COUNT(*) AS AllRows,COUNT(Phone) AS PhoneNotNull FROM Passenger;
+
+SELECT BookingStatus,COUNT(*) AS TotalBookings
+FROM Reservation GROUP BY BookingStatus;
+
+SELECT PassengerID,COUNT(*) AS BookingCount,SUM(Fare) AS TotalFare
+FROM Reservation GROUP BY PassengerID HAVING COUNT(*)>=2
+ORDER BY BookingCount DESC;
+
+SELECT TripID,SUM(Fare) AS TripRevenue FROM Reservation
+WHERE BookingStatus='Booked' GROUP BY TripID
+HAVING SUM(Fare)>1500 ORDER BY TripRevenue DESC;
+
+SELECT TripID,JourneyDate FROM Trip ORDER BY JourneyDate;
+
+2. MONGODB (mongosh)
+
+use adbms_lab;
+
+db.passengers.insertOne({passengerId:1,name:'Aarav Patil',city:'Pune'});
+
+db.passengers.insertMany([
+  {passengerId:2,name:'Mira Shah',city:'Mumbai'},
+  {passengerId:3,name:'Kabir Rao',city:'Pune'}
+]);
+
+db.passengers.find({city:'Pune'});
+db.passengers.find({}, {_id:0,name:1,city:1});
+
+db.passengers.updateOne(
+  {passengerId:1}, {$set:{city:'Nashik'}}
+);
+db.passengers.find({passengerId:1});
+
+db.passengers.deleteOne({passengerId:3});
+db.passengers.find({passengerId:3});
+db.passengers.find().sort({name:1});
